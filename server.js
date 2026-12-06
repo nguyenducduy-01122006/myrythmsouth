@@ -8,10 +8,13 @@ const fs = require("fs");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/my_rhythm_studio";
+const MONGODB_URI =
+  process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/my_rhythm_studio";
 
 const isVercel = Boolean(process.env.VERCEL);
-const UPLOAD_ROOT = isVercel ? path.join("/tmp", "uploads") : path.join(__dirname, "uploads");
+const UPLOAD_ROOT = isVercel
+  ? path.join("/tmp", "uploads")
+  : path.join(__dirname, "uploads");
 const SONG_DIR = path.join(UPLOAD_ROOT, "songs");
 fs.mkdirSync(SONG_DIR, { recursive: true });
 
@@ -33,18 +36,25 @@ const songSchema = new mongoose.Schema({
   analysisStatus: { type: String, default: "pending" }
 });
 
-const noteSchema = new mongoose.Schema({
-  id: String,
-  type: { type: String, enum: ["tap", "hold", "flick"], default: "tap" },
-  lane: Number,
-  startTime: Number,
-  endTime: Number,
-  flickDirection: { type: String, default: "up" }
-}, { _id: false });
+const noteSchema = new mongoose.Schema(
+  {
+    id: String,
+    type: { type: String, enum: ["tap", "hold", "flick"], default: "tap" },
+    lane: Number,
+    startTime: Number,
+    endTime: Number,
+    flickDirection: { type: String, default: "up" }
+  },
+  { _id: false }
+);
 
 const beatmapSchema = new mongoose.Schema({
   songId: { type: mongoose.Schema.Types.ObjectId, ref: "Song", required: true },
-  difficulty: { type: String, enum: ["EASY", "NORMAL", "HARD", "EXPERT"], required: true },
+  difficulty: {
+    type: String,
+    enum: ["EASY", "NORMAL", "HARD", "EXPERT"],
+    required: true
+  },
   bpm: Number,
   offset: { type: Number, default: 0 },
   noteSpeed: { type: Number, default: 1 },
@@ -74,136 +84,219 @@ const resultSchema = new mongoose.Schema({
 });
 
 const Song = mongoose.models.Song || mongoose.model("Song", songSchema);
-const Beatmap = mongoose.models.Beatmap || mongoose.model("Beatmap", beatmapSchema);
-const PlayResult = mongoose.models.PlayResult || mongoose.model("PlayResult", resultSchema);
+const Beatmap =
+  mongoose.models.Beatmap || mongoose.model("Beatmap", beatmapSchema);
+const PlayResult =
+  mongoose.models.PlayResult || mongoose.model("PlayResult", resultSchema);
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, SONG_DIR),
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    const safe = path.basename(file.originalname, ext).replace(/[^a-z0-9_-]/gi, "_").slice(0, 50) || "track";
+    const safe =
+      path
+        .basename(file.originalname, ext)
+        .replace(/[^a-z0-9_-]/gi, "_")
+        .slice(0, 50) || "track";
     cb(null, `${Date.now()}-${safe}${ext}`);
   }
 });
+
 const allowed = new Set([".mp3", ".wav", ".ogg", ".m4a", ".flac"]);
 const upload = multer({
   storage,
-  limits: { fileSize: (Number(process.env.MAX_UPLOAD_MB) || 50) * 1024 * 1024 },
+  limits: {
+    fileSize: (Number(process.env.MAX_UPLOAD_MB) || 50) * 1024 * 1024
+  },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname).toLowerCase();
-    if (allowed.has(ext) || file.mimetype.startsWith("audio/")) cb(null, true);
-    else cb(new Error("Định dạng không được hỗ trợ. Hãy chọn file âm thanh."));
+    if (allowed.has(ext) || file.mimetype.startsWith("audio/")) {
+      cb(null, true);
+    } else {
+      cb(new Error("Định dạng không được hỗ trợ. Hãy chọn file âm thanh."));
+    }
   }
 });
 
 let dbConnectPromise = null;
-function ensureDbConnection() {
-  if (mongoose.connection.readyState === 1) return Promise.resolve();
-  if (!dbConnectPromise) {
-    dbConnectPromise = mongoose.connect(MONGODB_URI, {
-      serverSelectionTimeoutMS: 5000
-    }).catch((err) => {
-      dbConnectPromise = null;
-      console.error("Không kết nối được MongoDB:", err.message);
-    });
+async function ensureDbConnection() {
+  if (mongoose.connection.readyState === 1) return;
+  if (!MONGODB_URI) {
+    throw new Error("Thiếu biến môi trường MONGODB_URI.");
   }
-  return dbConnectPromise;
+  if (!dbConnectPromise) {
+    dbConnectPromise = mongoose
+      .connect(MONGODB_URI, {
+        dbName: "my_rhythm_studio",
+        serverSelectionTimeoutMS: 8000
+      })
+      .catch((err) => {
+        dbConnectPromise = null;
+        console.error("Không kết nối được MongoDB:", err.message);
+        throw new Error(`Lỗi kết nối MongoDB: ${err.message}`);
+      });
+  }
+  await dbConnectPromise;
 }
 
-app.use(async (_req, _res, next) => {
-  await ensureDbConnection();
-  next();
-});
-
-app.get("/api/health", (_req, res) => res.json({
-  ok: true,
-  database: mongoose.connection.readyState === 1 ? "connected" : "disconnected"
-}));
-
-app.post("/api/songs/upload", upload.single("audio"), async (req, res, next) => {
+app.use(async (req, _res, next) => {
+  if (req.path === "/api/health") return next();
   try {
-    if (!req.file) return res.status(400).json({ error: "Bạn chưa chọn file âm thanh." });
-    const title = (req.body.title || path.basename(req.file.originalname, path.extname(req.file.originalname))).trim();
-    const song = await Song.create({
-      title: title || "Untitled track",
-      artist: (req.body.artist || "Unknown artist").trim(),
-      originalName: req.file.originalname,
-      filename: req.file.filename,
-      mimeType: req.file.mimetype,
-      size: req.file.size
-    });
-    res.status(201).json(song);
-  } catch (e) { next(e); }
+    await ensureDbConnection();
+    next();
+  } catch (err) {
+    next(err);
+  }
 });
+
+app.get("/api/health", async (_req, res) => {
+  try {
+    await ensureDbConnection();
+    res.json({
+      ok: true,
+      database: mongoose.connection.readyState === 1 ? "connected" : "disconnected"
+    });
+  } catch (err) {
+    res.status(500).json({
+      ok: false,
+      database: "disconnected",
+      error: err.message
+    });
+  }
+});
+
+app.post(
+  "/api/songs/upload",
+  upload.single("audio"),
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: "Bạn chưa chọn file âm thanh." });
+      }
+      const title = (
+        req.body.title ||
+        path.basename(req.file.originalname, path.extname(req.file.originalname))
+      ).trim();
+      const song = await Song.create({
+        title: title || "Untitled track",
+        artist: (req.body.artist || "Unknown artist").trim(),
+        originalName: req.file.originalname,
+        filename: req.file.filename,
+        mimeType: req.file.mimetype,
+        size: req.file.size
+      });
+      res.status(201).json(song);
+    } catch (e) {
+      next(e);
+    }
+  }
+);
 
 app.get("/api/songs", async (_req, res, next) => {
   try {
     const songs = await Song.find().sort({ uploadedAt: -1 }).lean();
     res.json(songs);
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.get("/api/songs/:id", async (req, res, next) => {
   try {
     const song = await Song.findById(req.params.id);
-    if (!song) return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    if (!song) {
+      return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    }
     res.json(song);
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.get("/api/songs/:id/audio", async (req, res, next) => {
   try {
     const song = await Song.findById(req.params.id);
-    if (!song) return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    if (!song) {
+      return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    }
     const file = path.join(SONG_DIR, song.filename);
-    if (!fs.existsSync(file)) return res.status(404).json({ error: "File nhạc không còn trên máy chủ." });
+    if (!fs.existsSync(file)) {
+      return res
+        .status(404)
+        .json({ error: "File nhạc không còn trên máy chủ." });
+    }
     res.sendFile(file);
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.patch("/api/songs/:id/analysis", async (req, res, next) => {
   try {
-    const song = await Song.findByIdAndUpdate(req.params.id, {
-      duration: Number(req.body.duration) || 0,
-      bpm: Number(req.body.bpm) || 0,
-      analysisStatus: "complete"
-    }, { new: true });
-    if (!song) return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    const song = await Song.findByIdAndUpdate(
+      req.params.id,
+      {
+        duration: Number(req.body.duration) || 0,
+        bpm: Number(req.body.bpm) || 0,
+        analysisStatus: "complete"
+      },
+      { new: true }
+    );
+    if (!song) {
+      return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    }
     res.json(song);
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.delete("/api/songs/:id", async (req, res, next) => {
   try {
     const song = await Song.findById(req.params.id);
-    if (!song) return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    if (!song) {
+      return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    }
     const file = path.join(SONG_DIR, song.filename);
     if (fs.existsSync(file)) fs.unlinkSync(file);
     await Beatmap.deleteMany({ songId: song._id });
     await PlayResult.deleteMany({ songId: song._id });
     await song.deleteOne();
     res.json({ ok: true });
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.post("/api/beatmaps/generate/:songId", async (req, res, next) => {
   try {
     const song = await Song.findById(req.params.songId);
-    if (!song) return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    if (!song) {
+      return res.status(404).json({ error: "Không tìm thấy bài hát." });
+    }
     const difficulty = String(req.body.difficulty || "NORMAL").toUpperCase();
     if (!["EASY", "NORMAL", "HARD", "EXPERT"].includes(difficulty)) {
       return res.status(400).json({ error: "Độ khó không hợp lệ." });
     }
     const notes = Array.isArray(req.body.notes) ? req.body.notes : [];
-    if (!notes.length) return res.status(400).json({ error: "Chưa có dữ liệu note để lưu." });
-    if (notes.length > 20000) return res.status(400).json({ error: "Beatmap vượt quá giới hạn." });
+    if (!notes.length) {
+      return res.status(400).json({ error: "Chưa có dữ liệu note để lưu." });
+    }
+    if (notes.length > 20000) {
+      return res.status(400).json({ error: "Beatmap vượt quá giới hạn." });
+    }
     const safeNotes = notes.map((n, i) => ({
       id: String(n.id || `n${i}`),
       type: ["tap", "hold", "flick"].includes(n.type) ? n.type : "tap",
       lane: Math.max(0, Math.min(4, Number(n.lane) || 0)),
       startTime: Math.max(0, Number(n.startTime) || 0),
       endTime: Math.max(0, Number(n.endTime) || Number(n.startTime) || 0),
-      flickDirection: n.flickDirection === "left" ? "left" : n.flickDirection === "right" ? "right" : "up"
+      flickDirection:
+        n.flickDirection === "left"
+          ? "left"
+          : n.flickDirection === "right"
+          ? "right"
+          : "up"
     }));
     const beatmap = await Beatmap.findOneAndUpdate(
       { songId: song._id, difficulty },
@@ -221,7 +314,9 @@ app.post("/api/beatmaps/generate/:songId", async (req, res, next) => {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
     res.json(beatmap);
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.get("/api/beatmaps/:songId/:difficulty", async (req, res, next) => {
@@ -230,9 +325,15 @@ app.get("/api/beatmaps/:songId/:difficulty", async (req, res, next) => {
       songId: req.params.songId,
       difficulty: String(req.params.difficulty).toUpperCase()
     });
-    if (!beatmap) return res.status(404).json({ error: "Chưa có beatmap cho độ khó này." });
+    if (!beatmap) {
+      return res
+        .status(404)
+        .json({ error: "Chưa có beatmap cho độ khó này." });
+    }
     res.json(beatmap);
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.post("/api/results", async (req, res, next) => {
@@ -255,13 +356,19 @@ app.post("/api/results", async (req, res, next) => {
       rank: String(data.rank || "C")
     });
     res.status(201).json(result);
-  } catch (e) { next(e); }
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.get("/api/results", async (_req, res, next) => {
   try {
-    res.json(await PlayResult.find().sort({ playedAt: -1 }).limit(100).lean());
-  } catch (e) { next(e); }
+    res.json(
+      await PlayResult.find().sort({ playedAt: -1 }).limit(100).lean()
+    );
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.get("/api/results/statistics", async (_req, res, next) => {
@@ -271,8 +378,15 @@ app.get("/api/results/statistics", async (_req, res, next) => {
       PlayResult.countDocuments(),
       PlayResult.findOne().sort({ score: -1 }).lean()
     ]);
-    res.json({ songCount, resultCount, bestScore: top ? top.score : 0, bestRank: top ? top.rank : "-" });
-  } catch (e) { next(e); }
+    res.json({
+      songCount,
+      resultCount,
+      bestScore: top ? top.score : 0,
+      bestRank: top ? top.rank : "-"
+    });
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.use((err, _req, res, _next) => {
@@ -285,6 +399,8 @@ module.exports = app;
 
 if (!isVercel) {
   ensureDbConnection().then(() => {
-    app.listen(PORT, () => console.log(`MY RHYTHM STUDIO: http://localhost:${PORT}`));
+    app.listen(PORT, () =>
+      console.log(`MY RHYTHM STUDIO: http://localhost:${PORT}`)
+    );
   });
 }
