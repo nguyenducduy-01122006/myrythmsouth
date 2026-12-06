@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#090b1b">
+  <title>MY RHYTHM STUDIO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-mark">♫</span><span>MY RHYTHM <b>STUDIO</b></span></a>
+    <nav>
+      <button class="nav-btn active" data-page="home">Trang chủ</button>
+      <button class="nav-btn" data-page="library">Thư viện nhạc</button>
+      <button class="nav-btn" data-page="history">Lịch sử chơi</button>
+      <button class="nav-btn" id="open-key-settings">Phím bấm</button>
+    </nav>
+    <span class="local-pill"><i></i> LOCAL PLAY</span>
+  </header>
+
+  <main>
+    <section id="home-page" class="page active">
+      <div class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow">YOUR MUSIC. YOUR RHYTHM.</div>
+          <h1>Feel the beat.<br><span>Play your song.</span></h1>
+          <p>Biến những bài hát của bạn thành màn chơi rhythm game. Tải nhạc lên, tạo beatmap tự động và chinh phục từng nhịp.</p>
+          <div class="hero-actions">
+            <button class="primary-btn" id="hero-upload">＋ TẢI NHẠC CỦA BẠN</button>
+            <button class="ghost-btn" data-goto="library">MỞ THƯ VIỆN <span>↗</span></button>
+          </div>
+          <div class="hero-meta"><span>◈ 3–7 LANES</span><span>◈ 4 ĐỘ KHÓ</span><span>◈ AUTO BEATMAP</span></div>
+        </div>
+        <div class="hero-art">
+          <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+          <div class="music-disc"><div class="disc-center">♫</div></div>
+          <div class="floating-note note-one">♪</div><div class="floating-note note-two">♫</div><div class="floating-note note-three">♬</div>
+          <div class="art-caption">SYNC YOUR WORLD <span>● LIVE</span></div>
+        </div>
+      </div>
+      <div class="section-heading"><div><div class="eyebrow">QUICK ACCESS</div><h2>Tiếp tục cuộc chơi</h2></div><button class="text-btn" data-goto="library">Tất cả bài hát ↗</button></div>
+      <div id="recent-grid" class="song-grid"></div>
+      <div class="stats-row">
+        <div class="stat-card"><span>BÀI HÁT ĐÃ LƯU</span><strong id="stat-songs">0</strong><small>Trong thư viện cá nhân</small></div>
+        <div class="stat-card"><span>TỔNG LƯỢT CHƠI</span><strong id="stat-plays">0</strong><small>Những lần bạn đã chơi</small></div>
+        <div class="stat-card"><span>ĐIỂM CAO NHẤT</span><strong id="stat-best">0</strong><small id="stat-rank">Chưa có thành tích</small></div>
+      </div>
+    </section>
+
+    <section id="library-page" class="page">
+      <div class="page-heading"><div><div class="eyebrow">YOUR PERSONAL COLLECTION</div><h1>Thư viện <span>âm nhạc</span></h1><p>Nhạc của bạn, luật chơi của bạn.</p></div>
+        <button class="primary-btn" id="open-upload">＋ THÊM BÀI HÁT</button></div>
+      <div class="library-tools"><label class="searchbox">⌕ <input id="search-input" placeholder="Tìm tên bài hát, nghệ sĩ..."></label><span id="song-count-label">0 bài hát</span></div>
+      <div id="library-grid" class="song-grid"></div>
+      <div id="empty-library" class="empty-state"><div class="empty-icon">♫</div><h3>Thư viện đang chờ giai điệu của bạn</h3><p>Tải file MP3 hoặc WAV đầu tiên để bắt đầu.</p><button class="primary-btn" id="empty-upload">TẢI BÀI HÁT LÊN</button></div>
+    </section>
+
+    <section id="history-page" class="page">
+      <div class="page-heading"><div><div class="eyebrow">YOUR PERFORMANCE</div><h1>Lịch sử <span>chơi</span></h1><p>Mỗi lần chạm là một dấu ấn.</p></div></div>
+      <div id="history-list" class="history-list"></div>
+    </section>
+
+    <section id="game-page" class="page game-page">
+      <div class="game-top"><button class="ghost-btn" id="exit-game">← THOÁT</button><div><strong id="game-song-title">Song title</strong><small id="game-difficulty">NORMAL</small></div></div>
+      <div class="game-hud"><div><small>SCORE</small><strong id="game-score">0000000</strong></div><div class="combo-box"><strong id="game-combo">0</strong><small>COMBO</small></div><div><small>ACCURACY</small><strong id="game-accuracy">100.00%</strong></div></div>
+      <div class="game-stage-wrap"><div class="game-stage" id="game-stage"><div class="lane-glow"></div><div class="lane-lines"></div><div id="note-layer" class="note-layer"></div><div class="judgement-line"></div><div class="lane-keys" id="lane-keys"></div><div id="judge-text" class="judge-text"></div></div></div>
+      <div class="game-bottom"><span id="game-time">00:00</span><div class="progress-track"><div id="game-progress"></div></div><span id="game-duration">00:00</span></div>
+      <audio id="game-audio" preload="auto"></audio>
+      <p class="game-hint">D · F · J · K · L hoặc chạm các lane khi note tới vạch sáng</p>
+    </section>
+  </main>
+
+  <div class="modal-backdrop hidden" id="upload-modal">
+    <div class="modal">
+      <button class="modal-close" data-close="upload-modal">×</button>
+      <div class="eyebrow">ADD YOUR SOUND</div><h2>Đưa âm nhạc <span>vào game</span></h2>
+      <p>Chọn file âm thanh trên thiết bị của bạn. File sẽ được lưu trong thư viện local.</p>
+      <form id="upload-form">
+        <label class="drop-zone" id="drop-zone"><input type="file" id="audio-file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac" required><span class="upload-symbol">⇧</span><strong id="file-label">Kéo thả hoặc nhấn để chọn file</strong><small>MP3, WAV, OGG, M4A, FLAC · Tối đa 50MB</small></label>
+        <label class="field-label">Tên bài hát<input name="title" id="upload-title" placeholder="Tên bài hát (có thể để trống)"></label>
+        <label class="field-label">Nghệ sĩ<input name="artist" id="upload-artist" placeholder="Tên nghệ sĩ"></label>
+        <div class="upload-progress hidden" id="upload-progress"><div></div></div>
+        <button class="primary-btn full-btn" type="submit" id="upload-submit">TẢI LÊN THƯ VIỆN</button>
+      </form>
+      <div class="modal-message" id="upload-message"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="setup-modal">
+    <div class="modal setup-modal">
+      <button class="modal-close" data-close="setup-modal">×</button>
+      <div class="eyebrow">READY TO PLAY?</div><h2 id="setup-title">Chọn độ khó</h2><p id="setup-meta">Bài hát của bạn</p>
+      <div class="difficulty-grid">
+        <button data-difficulty="EASY"><b>EASY</b><small>Thư giãn · Ít note</small></button>
+        <button data-difficulty="NORMAL" class="selected"><b>NORMAL</b><small>Nhịp điệu cân bằng</small></button>
+        <button data-difficulty="HARD"><b>HARD</b><small>Nhiều note hơn</small></button>
+        <button data-difficulty="EXPERT"><b>EXPERT</b><small>Thử thách cao</small></button>
+      </div>
+      <label class="field-label">Số làn nhạc<select id="lane-count" class="lane-count-select"><option value="3">3 làn</option><option value="4">4 làn</option><option value="5" selected>5 làn</option><option value="6">6 làn</option><option value="7">7 làn</option></select></label>
+      <label class="field-label">Tốc độ note <span id="speed-label">1.0×</span><input type="range" id="note-speed" min="0.7" max="1.6" step="0.1" value="1"></label>
+      <button class="primary-btn full-btn" id="start-game">TẠO BEATMAP & CHƠI</button>
+      <div class="modal-message" id="setup-message"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="key-settings-modal">
+    <div class="modal key-settings-modal">
+      <button class="modal-close" data-close="key-settings-modal">×</button>
+      <div class="eyebrow">CUSTOMIZE YOUR CONTROLS</div>
+      <h2>Cài đặt <span>phím bấm</span></h2>
+      <p>Chọn từng lane rồi nhấn phím bạn muốn sử dụng. Thiết lập được lưu trên trình duyệt này.</p>
+      <div class="key-bindings" id="key-bindings"></div>
+      <div class="key-settings-actions"><button class="ghost-btn" id="reset-key-bindings">ĐẶT LẠI MẶC ĐỊNH</button><button class="primary-btn" id="save-key-bindings">LƯU THIẾT LẬP</button></div>
+      <div class="modal-message" id="key-settings-message">Nhấn vào một nút lane rồi nhấn phím mới.</div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="result-modal">
+    <div class="modal result-modal">
+      <div class="result-spark">✦</div><div class="eyebrow">TRACK COMPLETE</div><h2 id="result-rank">A RANK</h2><p id="result-song">Song title</p>
+      <div class="result-score" id="result-score">0000000</div><div class="result-accuracy" id="result-accuracy">Accuracy 0.00%</div>
+      <div class="result-grid"><div><b id="res-perfect">0</b><small>PERFECT</small></div><div><b id="res-great">0</b><small>GREAT</small></div><div><b id="res-good">0</b><small>GOOD</small></div><div><b id="res-miss">0</b><small>MISS</small></div><div><b id="res-combo">0</b><small>MAX COMBO</small></div></div>
+      <div class="result-actions"><button class="primary-btn" id="retry-game">CHƠI LẠI</button><button class="ghost-btn" id="result-home">VỀ TRANG CHỦ</button></div>
+    </div>
+  </div>
+  <div id="toast" class="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
