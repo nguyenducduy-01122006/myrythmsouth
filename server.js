@@ -9,13 +9,16 @@ const fs = require("fs");
 const app = express();
 const PORT = process.env.PORT || 5000;
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/my_rhythm_studio";
-const SONG_DIR = path.join(__dirname, "uploads", "songs");
+
+const isVercel = Boolean(process.env.VERCEL);
+const UPLOAD_ROOT = isVercel ? path.join("/tmp", "uploads") : path.join(__dirname, "uploads");
+const SONG_DIR = path.join(UPLOAD_ROOT, "songs");
 fs.mkdirSync(SONG_DIR, { recursive: true });
 
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
 app.use(express.static(path.join(__dirname, "public")));
-app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+app.use("/uploads", express.static(UPLOAD_ROOT));
 
 const songSchema = new mongoose.Schema({
   title: { type: String, required: true },
@@ -70,9 +73,9 @@ const resultSchema = new mongoose.Schema({
   playedAt: { type: Date, default: Date.now }
 });
 
-const Song = mongoose.model("Song", songSchema);
-const Beatmap = mongoose.model("Beatmap", beatmapSchema);
-const PlayResult = mongoose.model("PlayResult", resultSchema);
+const Song = mongoose.models.Song || mongoose.model("Song", songSchema);
+const Beatmap = mongoose.models.Beatmap || mongoose.model("Beatmap", beatmapSchema);
+const PlayResult = mongoose.models.PlayResult || mongoose.model("PlayResult", resultSchema);
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, SONG_DIR),
@@ -91,6 +94,25 @@ const upload = multer({
     if (allowed.has(ext) || file.mimetype.startsWith("audio/")) cb(null, true);
     else cb(new Error("Định dạng không được hỗ trợ. Hãy chọn file âm thanh."));
   }
+});
+
+let dbConnectPromise = null;
+function ensureDbConnection() {
+  if (mongoose.connection.readyState === 1) return Promise.resolve();
+  if (!dbConnectPromise) {
+    dbConnectPromise = mongoose.connect(MONGODB_URI, {
+      serverSelectionTimeoutMS: 5000
+    }).catch((err) => {
+      dbConnectPromise = null;
+      console.error("Không kết nối được MongoDB:", err.message);
+    });
+  }
+  return dbConnectPromise;
+}
+
+app.use(async (_req, _res, next) => {
+  await ensureDbConnection();
+  next();
 });
 
 app.get("/api/health", (_req, res) => res.json({
@@ -185,9 +207,17 @@ app.post("/api/beatmaps/generate/:songId", async (req, res, next) => {
     }));
     const beatmap = await Beatmap.findOneAndUpdate(
       { songId: song._id, difficulty },
-      { songId: song._id, difficulty, bpm: Number(req.body.bpm) || song.bpm || 120,
-        offset: Number(req.body.offset) || 0, noteSpeed: Number(req.body.noteSpeed) || 1,
-        laneCount: 5, seed: Number(req.body.seed) || 1, notes: safeNotes, generatedAt: new Date() },
+      {
+        songId: song._id,
+        difficulty,
+        bpm: Number(req.body.bpm) || song.bpm || 120,
+        offset: Number(req.body.offset) || 0,
+        noteSpeed: Number(req.body.noteSpeed) || 1,
+        laneCount: 5,
+        seed: Number(req.body.seed) || 1,
+        notes: safeNotes,
+        generatedAt: new Date()
+      },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
     res.json(beatmap);
@@ -209,13 +239,19 @@ app.post("/api/results", async (req, res, next) => {
   try {
     const data = req.body || {};
     const result = await PlayResult.create({
-      songId: data.songId || undefined, beatmapId: data.beatmapId || undefined,
+      songId: data.songId || undefined,
+      beatmapId: data.beatmapId || undefined,
       songTitle: String(data.songTitle || "Unknown track"),
       difficulty: String(data.difficulty || "NORMAL"),
-      score: Number(data.score) || 0, accuracy: Number(data.accuracy) || 0,
-      combo: Number(data.combo) || 0, maxCombo: Number(data.maxCombo) || 0,
-      perfect: Number(data.perfect) || 0, great: Number(data.great) || 0,
-      good: Number(data.good) || 0, bad: Number(data.bad) || 0, miss: Number(data.miss) || 0,
+      score: Number(data.score) || 0,
+      accuracy: Number(data.accuracy) || 0,
+      combo: Number(data.combo) || 0,
+      maxCombo: Number(data.maxCombo) || 0,
+      perfect: Number(data.perfect) || 0,
+      great: Number(data.great) || 0,
+      good: Number(data.good) || 0,
+      bad: Number(data.bad) || 0,
+      miss: Number(data.miss) || 0,
       rank: String(data.rank || "C")
     });
     res.status(201).json(result);
@@ -231,7 +267,8 @@ app.get("/api/results", async (_req, res, next) => {
 app.get("/api/results/statistics", async (_req, res, next) => {
   try {
     const [songCount, resultCount, top] = await Promise.all([
-      Song.countDocuments(), PlayResult.countDocuments(),
+      Song.countDocuments(),
+      PlayResult.countDocuments(),
       PlayResult.findOne().sort({ score: -1 }).lean()
     ]);
     res.json({ songCount, resultCount, bestScore: top ? top.score : 0, bestRank: top ? top.rank : "-" });
@@ -244,13 +281,10 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: err.message || "Lỗi máy chủ." });
 });
 
-mongoose.connect(MONGODB_URI)
-  .then(() => {
-    console.log("MongoDB connected");
+module.exports = app;
+
+if (!isVercel) {
+  ensureDbConnection().then(() => {
     app.listen(PORT, () => console.log(`MY RHYTHM STUDIO: http://localhost:${PORT}`));
-  })
-  .catch(err => {
-    console.error("Không kết nối được MongoDB:", err.message);
-    console.error("Hãy bật MongoDB và kiểm tra MONGODB_URI trong file .env.");
-    process.exit(1);
   });
+}
