@@ -4,7 +4,7 @@ const mongoose = require("mongoose");
 const multer = require("multer");
 const cors = require("cors");
 const path = require("path");
-const fs = require("fs");
+const cloudinary = require("cloudinary").v2;
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -12,16 +12,48 @@ const MONGODB_URI =
   process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/my_rhythm_studio";
 
 const isVercel = Boolean(process.env.VERCEL);
-const UPLOAD_ROOT = isVercel
-  ? path.join("/tmp", "uploads")
-  : path.join(__dirname, "uploads");
-const SONG_DIR = path.join(UPLOAD_ROOT, "songs");
-fs.mkdirSync(SONG_DIR, { recursive: true });
+
+const hasCloudinary = Boolean(
+  process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+);
+
+if (hasCloudinary) {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET
+  });
+}
+
+function uploadBufferToCloudinary(fileBuffer, originalName) {
+  return new Promise((resolve, reject) => {
+    const safeName =
+      path
+        .basename(originalName || "track", path.extname(originalName || ""))
+        .replace(/[^a-z0-9_-]/gi, "_")
+        .slice(0, 50) || "track";
+
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        resource_type: "video",
+        folder: "myrhythmsouth/songs",
+        public_id: `${Date.now()}-${safeName}`
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result);
+      }
+    );
+
+    stream.end(fileBuffer);
+  });
+}
 
 app.use(cors());
 app.use(express.json({ limit: "5mb" }));
 app.use(express.static(path.join(__dirname, "public")));
-app.use("/uploads", express.static(UPLOAD_ROOT));
 
 const songSchema = new mongoose.Schema({
   title: { type: String, required: true },
@@ -29,7 +61,9 @@ const songSchema = new mongoose.Schema({
   duration: { type: Number, default: 0 },
   bpm: { type: Number, default: 0 },
   originalName: String,
-  filename: { type: String, required: true },
+  filename: { type: String, default: "" },
+  audioUrl: { type: String, default: "" },
+  audioPublicId: { type: String, default: "" },
   mimeType: String,
   size: Number,
   uploadedAt: { type: Date, default: Date.now },
@@ -89,20 +123,9 @@ const Beatmap =
 const PlayResult =
   mongoose.models.PlayResult || mongoose.model("PlayResult", resultSchema);
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, SONG_DIR),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    const safe =
-      path
-        .basename(file.originalname, ext)
-        .replace(/[^a-z0-9_-]/gi, "_")
-        .slice(0, 50) || "track";
-    cb(null, `${Date.now()}-${safe}${ext}`);
-  }
-});
+const storage = multer.memoryStorage();
 
-const allowed = new Set([".mp3", ".wav", ".ogg", ".m4a", ".flac"]);
+const allowed = new Set([".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".webm"]);
 const upload = multer({
   storage,
   limits: {
@@ -154,7 +177,8 @@ app.get("/api/health", async (_req, res) => {
     await ensureDbConnection();
     res.json({
       ok: true,
-      database: mongoose.connection.readyState === 1 ? "connected" : "disconnected"
+      database: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+      cloudinaryConfigured: hasCloudinary
     });
   } catch (err) {
     res.status(500).json({
@@ -173,18 +197,34 @@ app.post(
       if (!req.file) {
         return res.status(400).json({ error: "Bạn chưa chọn file âm thanh." });
       }
+      if (!hasCloudinary) {
+        return res.status(500).json({
+          error:
+            "Thiếu cấu hình Cloudinary (CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET)."
+        });
+      }
+
+      const uploaded = await uploadBufferToCloudinary(
+        req.file.buffer,
+        req.file.originalname
+      );
+
       const title = (
         req.body.title ||
         path.basename(req.file.originalname, path.extname(req.file.originalname))
       ).trim();
+
       const song = await Song.create({
         title: title || "Untitled track",
         artist: (req.body.artist || "Unknown artist").trim(),
         originalName: req.file.originalname,
-        filename: req.file.filename,
+        filename: uploaded.public_id || req.file.originalname,
+        audioUrl: uploaded.secure_url,
+        audioPublicId: uploaded.public_id,
         mimeType: req.file.mimetype,
         size: req.file.size
       });
+
       res.status(201).json(song);
     } catch (e) {
       next(e);
@@ -219,13 +259,13 @@ app.get("/api/songs/:id/audio", async (req, res, next) => {
     if (!song) {
       return res.status(404).json({ error: "Không tìm thấy bài hát." });
     }
-    const file = path.join(SONG_DIR, song.filename);
-    if (!fs.existsSync(file)) {
-      return res
-        .status(404)
-        .json({ error: "File nhạc không còn trên máy chủ." });
+    if (song.audioUrl) {
+      return res.redirect(song.audioUrl);
     }
-    res.sendFile(file);
+    return res.status(404).json({
+      error:
+        "File nhạc cũ không có link lưu trữ lâu dài. Hãy xóa và tải lại bài nhạc này."
+    });
   } catch (e) {
     next(e);
   }
@@ -257,8 +297,11 @@ app.delete("/api/songs/:id", async (req, res, next) => {
     if (!song) {
       return res.status(404).json({ error: "Không tìm thấy bài hát." });
     }
-    const file = path.join(SONG_DIR, song.filename);
-    if (fs.existsSync(file)) fs.unlinkSync(file);
+    if (song.audioPublicId && hasCloudinary) {
+      await cloudinary.uploader
+        .destroy(song.audioPublicId, { resource_type: "video" })
+        .catch(() => null);
+    }
     await Beatmap.deleteMany({ songId: song._id });
     await PlayResult.deleteMany({ songId: song._id });
     await song.deleteOne();
