@@ -120,8 +120,12 @@ $$(".difficulty-grid button").forEach(b=>b.onclick=()=>{
 });
 $("#note-speed").oninput=e=>$("#speed-label").textContent=Number(e.target.value).toFixed(1)+"×";
 
+function getSongAudioUrl(song){
+  return song.audioUrl || `/api/songs/${song._id}/audio`;
+}
+
 async function decodeAndAnalyze(song){
-  const response=await fetch(`/api/songs/${song._id}/audio`);
+  const response=await fetch(getSongAudioUrl(song));
   if(!response.ok)throw new Error("Không đọc được file nhạc.");
   const array=await response.arrayBuffer();
   const AudioCtx=window.AudioContext||window.webkitAudioContext;
@@ -130,7 +134,6 @@ async function decodeAndAnalyze(song){
   const channel=buffer.getChannelData(0);
   const sampleRate=buffer.sampleRate;
   const duration=buffer.duration;
-  // Short-window energy flux: lightweight onset estimate from the uploaded audio.
   const hop=512, frame=1024, energies=[];
   for(let start=0;start+frame<channel.length;start+=hop){
     let sum=0;for(let j=0;j<frame;j+=2)sum+=channel[start+j]*channel[start+j];
@@ -146,7 +149,6 @@ async function decodeAndAnalyze(song){
       if(t>.08&&t<duration-.08&&(!peaks.length||t-peaks[peaks.length-1]>.105))peaks.push(t);
     }
   }
-  // Estimate BPM from onset intervals; clamp to a musically useful range.
   const intervals=[];
   for(let i=1;i<peaks.length;i++){const d=peaks[i]-peaks[i-1];if(d>.22&&d<1.1)intervals.push(d);}
   let bpm=120;
@@ -170,8 +172,6 @@ function generateBeatmap(analysis,difficulty,speed,laneCount=5){
   const beat=60/analysis.bpm,step=beat/config.subdiv;
   const onsetSet=analysis.onsets;
   const candidates=[];
-  // Beat grid plus nearby detected transients. The small seeded variation changes lane/selection,
-  // while note timing remains anchored to the musical structure.
   for(let t=.65;t<analysis.duration-.25;t+=step){
     const nearby=onsetSet.some(x=>Math.abs(x-t)<Math.min(.095,step*.25));
     const phase=(t/beat)%1;
@@ -180,7 +180,6 @@ function generateBeatmap(analysis,difficulty,speed,laneCount=5){
     if(rand()>probability)continue;
     candidates.push({time:t,accent:nearby||strongBeat});
   }
-  // Add detected onsets that fall between grid points, avoiding over-dense charts.
   for(const t of onsetSet){
     if(t<.65||t>analysis.duration-.25)continue;
     if(rand()<.28&&!candidates.some(c=>Math.abs(c.time-t)<config.minGap)){
@@ -220,8 +219,6 @@ $("#start-game").onclick=async()=>{
 };
 
 const audio=$("#game-audio");
-const DEFAULT_LANE_KEYS=["d","f","j","k","l"];
-const AVAILABLE_LANE_KEYS=["a","s","d","f","j","k","l"];
 let laneCount=Number(localStorage.getItem("my-rhythm-lane-count")||5);
 if(![3,4,5,6,7].includes(laneCount))laneCount=5;
 let laneKeys=loadLaneKeys();
@@ -243,7 +240,11 @@ function renderLaneKeys(){
   const laneBox=$("#lane-keys");
   laneBox.innerHTML=laneKeys.map((key,i)=>`<button data-lane="${i}" type="button">${keyLabel(key)}</button>`).join("");
   laneBox.style.gridTemplateColumns=`repeat(${laneCount}, minmax(0,1fr))`;
-  laneBox.querySelectorAll("button").forEach(b=>b.addEventListener("pointerdown",e=>{e.preventDefault();hitLane(Number(b.dataset.lane));}));
+  laneBox.querySelectorAll("button").forEach(b=>{
+    const onPress=e=>{e.preventDefault();hitLane(Number(b.dataset.lane));};
+    b.addEventListener("pointerdown",onPress);
+    b.addEventListener("touchstart",onPress,{passive:false});
+  });
   const bindings=$("#key-bindings");
   bindings.innerHTML=pendingLaneKeys.map((key,i)=>`<div class="key-binding-row"><span>LANE ${i+1}</span><button class="key-bind-btn" data-bind-lane="${i}">${keyLabel(key)}</button></div>`).join("");
   bindings.querySelectorAll(".key-bind-btn").forEach(b=>b.addEventListener("click",()=>{
@@ -295,7 +296,7 @@ function startGameplay(setup){
   $("#game-page").classList.add("active");$$(".page").filter(p=>p.id!=="game-page").forEach(p=>p.classList.remove("active"));
   $$(".nav-btn").forEach(b=>b.classList.remove("active"));
   $("#game-song-title").textContent=song.title;$("#game-difficulty").textContent=difficulty;
-  audio.src=`/api/songs/${song._id}/audio`;audio.currentTime=0;audio.volume=.8;
+  audio.src=getSongAudioUrl(song);audio.currentTime=0;audio.volume=.8;
   const stage=$("#game-stage"),stageHeight=stage.clientHeight-57;
   stage.style.setProperty("--lane-count",String(laneCount));
   $(".lane-lines").style.gridTemplateColumns=`repeat(${laneCount}, minmax(0,1fr))`;
